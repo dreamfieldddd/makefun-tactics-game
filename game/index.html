@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bannerfall Tactics — a tiny turn-based campaign</title>
+<style>
+  :root{
+    --ink:#f3ead8; --muted:#c9b995; --panel:#241a12; --panel2:#31241a;
+    --gold:#e8b34b; --red:#e4573d; --blue:#4da3ff; --green:#63c96f;
+    --tile:64px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; color:var(--ink);
+    font-family:Georgia,"Times New Roman",serif;
+    background:
+      radial-gradient(1100px 600px at 20% -10%, #5a3a1e 0%, transparent 60%),
+      radial-gradient(900px 700px at 110% 110%, #27354d 0%, transparent 55%),
+      linear-gradient(160deg,#17100b,#241610 55%,#120d0a);
+  }
+  header{
+    display:flex; align-items:baseline; gap:18px; flex-wrap:wrap;
+    padding:14px 22px 6px; max-width:1240px; margin:0 auto;
+  }
+  h1{margin:0; font-size:30px; letter-spacing:.04em; color:var(--gold);
+     text-shadow:0 2px 0 #00000088}
+  h1 .sub{font-size:15px; color:var(--muted); letter-spacing:.14em; text-transform:uppercase}
+  #mapline{color:var(--muted); font-style:italic}
+  #mapline b{color:var(--ink); font-style:normal}
+  main{
+    display:flex; gap:18px; align-items:flex-start; justify-content:center;
+    padding:10px 18px 26px; max-width:1240px; margin:0 auto; flex-wrap:wrap;
+  }
+  #boardwrap{
+    position:relative; padding:12px; border-radius:14px;
+    background:linear-gradient(145deg,#3a2a1b,#241a12);
+    box-shadow:0 18px 50px #000a, inset 0 1px 0 #ffffff22;
+    border:1px solid #6b4e2c;
+  }
+  #board{position:relative; display:grid; border-radius:8px; overflow:hidden;
+         box-shadow:inset 0 0 0 2px #00000066}
+  .tile{
+    width:var(--tile); height:var(--tile); border:1px solid #00000030;
+    padding:0; cursor:pointer; position:relative; font:inherit;
+  }
+  .tile.plain{background:linear-gradient(145deg,#8a9a52,#758547)}
+  .tile.plain.alt{background:linear-gradient(145deg,#7d8f4b,#6a7c40)}
+  .tile.forest{background:linear-gradient(145deg,#4d6b38,#3a552b)}
+  .tile.hill{background:linear-gradient(145deg,#a98d5c,#8f7447)}
+  .tile.water{background:linear-gradient(145deg,#3d6e96,#2c5578)}
+  .tile.wall{background:linear-gradient(145deg,#6e6257,#4e453c)}
+  .tile .glyph{
+    position:absolute; inset:0; display:grid; place-items:center;
+    font-size:26px; opacity:.85; pointer-events:none;
+    text-shadow:0 2px 3px #0009;
+  }
+  .tile.move::after,.tile.attack::after,.tile.heal::after,.tile.path::after{
+    content:""; position:absolute; inset:5px; border-radius:9px; pointer-events:none;
+  }
+  .tile.move::after{background:#4da3ff55; box-shadow:inset 0 0 0 2px #bcdcff}
+  .tile.attack::after{background:#e4573d66; box-shadow:inset 0 0 0 2px #ffc4b3}
+  .tile.heal::after{background:#63c96f66; box-shadow:inset 0 0 0 2px #d2ffd8}
+  .tile.path::after{background:#ffffff38; box-shadow:inset 0 0 0 2px #ffffffcc; inset:22px; border-radius:50%}
+  .tile.cursor{box-shadow:inset 0 0 0 3px #fff8}
+  .unit{
+    position:absolute; width:52px; height:52px; margin:6px; z-index:3;
+    border-radius:50%; display:grid; place-items:center; pointer-events:none;
+    font-size:25px; color:#fff; text-shadow:0 2px 3px #000c;
+    transition:left .38s ease, top .38s ease, transform .18s ease, opacity .3s;
+    box-shadow:0 6px 12px #0009, inset 0 -8px 14px #0006, inset 0 5px 8px #fff5;
+  }
+  .unit.player{background:radial-gradient(circle at 35% 30%,#7db8ff,#2563b8 70%)}
+  .unit.enemy{background:radial-gradient(circle at 35% 30%,#ff9a7d,#b83a25 70%)}
+  .unit.boss{background:radial-gradient(circle at 35% 30%,#d9a0ff,#6d2ea6 70%); width:56px;height:56px;margin:4px}
+  .unit.active{transform:scale(1.14); box-shadow:0 0 0 3px var(--gold),0 0 22px var(--gold),0 8px 14px #000a}
+  .unit.done{filter:grayscale(.55) brightness(.75)}
+  .unit .hpbar{
+    position:absolute; left:2px; right:2px; bottom:-7px; height:6px;
+    background:#000a; border-radius:3px; overflow:hidden; border:1px solid #fff7;
+  }
+  .unit .hpfill{height:100%; background:linear-gradient(90deg,#63c96f,#b7e986)}
+  .unit.low .hpfill{background:linear-gradient(90deg,#e4573d,#ffb03a)}
+  .unit .tag{
+    position:absolute; top:-9px; right:-7px; min-width:19px; height:19px;
+    padding:0 4px; border-radius:10px; background:#17100b; color:var(--gold);
+    font-size:11px; display:grid; place-items:center; border:1px solid var(--gold);
+    font-family:ui-monospace,monospace;
+  }
+  .float{
+    position:absolute; z-index:6; font-weight:bold; font-size:21px; pointer-events:none;
+    text-shadow:0 2px 4px #000; animation:rise 1.15s ease forwards;
+  }
+  @keyframes rise{from{transform:translateY(0);opacity:1}to{transform:translateY(-42px);opacity:0}}
+  aside{width:318px; display:flex; flex-direction:column; gap:12px}
+  .card{
+    background:linear-gradient(160deg,var(--panel2),var(--panel));
+    border:1px solid #6b4e2c; border-radius:12px; padding:13px 15px;
+    box-shadow:0 10px 26px #0008;
+  }
+  .card h2{margin:0 0 8px; font-size:14px; letter-spacing:.16em;
+           text-transform:uppercase; color:var(--gold)}
+  #turnorder{display:flex; flex-wrap:wrap; gap:6px}
+  .chip{
+    display:flex; align-items:center; gap:5px; padding:4px 8px 4px 4px;
+    border-radius:999px; background:#17100b; border:1px solid #6b4e2c;
+    font-size:12.5px; font-family:ui-sans-serif,system-ui,sans-serif;
+  }
+  .chip .dot{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px}
+  .chip.player .dot{background:#2563b8}.chip.enemy .dot{background:#b83a25}
+  .chip.now{border-color:var(--gold); box-shadow:0 0 10px #e8b34b88; color:#fff}
+  .chip.done{opacity:.42}
+  #unitcard .name{font-size:21px; color:#fff}
+  #unitcard .cls{color:var(--muted); font-style:italic}
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:9px;
+         font-family:ui-sans-serif,system-ui,sans-serif; text-align:center}
+  .stats div{background:#17100b; border-radius:8px; padding:6px 2px; border:1px solid #4a3823}
+  .stats b{display:block; font-size:16px; color:var(--gold)}
+  .stats span{font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted)}
+  #hint{color:var(--muted); font-size:14px; line-height:1.45; min-height:40px}
+  .btnrow{display:flex; gap:8px; flex-wrap:wrap}
+  button.act{
+    font:inherit; cursor:pointer; border-radius:9px; padding:9px 13px;
+    background:linear-gradient(180deg,#8a5a24,#6b421a); color:#ffe9bd;
+    border:1px solid #c98f3d; box-shadow:0 4px 10px #0007;
+  }
+  button.act:hover:not(:disabled){filter:brightness(1.15)}
+  button.act:disabled{opacity:.38; cursor:default}
+  button.act.primary{background:linear-gradient(180deg,#b8862e,#8a5f1c); color:#fff6df}
+  button.act.armed{background:linear-gradient(180deg,#7a3fd1,#572a99); border-color:#c9a6ff; color:#fff}
+  #log{height:132px; overflow-y:auto; font-size:13.5px; line-height:1.5;
+       font-family:ui-sans-serif,system-ui,sans-serif; color:#e6d9bd}
+  #log div{border-bottom:1px dotted #6b4e2c55; padding:2px 0}
+  #log .good{color:#9fe6a8}#log .bad{color:#ffab94}#log .sys{color:var(--gold)}
+  .overlay{
+    position:fixed; inset:0; z-index:20; display:grid; place-items:center;
+    background:#0d0906cc; backdrop-filter:blur(3px); padding:20px;
+  }
+  .overlay[hidden]{display:none}
+  .sheet{
+    max-width:620px; text-align:center; padding:34px 40px; border-radius:16px;
+    background:linear-gradient(165deg,#3a2a1b,#1d140d);
+    border:1px solid var(--gold); box-shadow:0 30px 80px #000;
+  }
+  .sheet h2{margin:0 0 6px; font-size:40px; color:var(--gold); letter-spacing:.03em}
+  .sheet p{color:#e6d9bd; line-height:1.6; font-size:16px}
+  .sheet .rules{text-align:left; margin:16px auto; max-width:480px; color:var(--muted);
+                font-size:14.5px; line-height:1.65}
+  .boons{display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:16px}
+  .boon{
+    width:158px; padding:15px 12px; border-radius:12px; cursor:pointer; font:inherit;
+    background:#241a12; color:var(--ink); border:1px solid #c98f3d;
+  }
+  .boon:hover{border-color:var(--gold); box-shadow:0 0 16px #e8b34b66}
+  .boon .ic{font-size:30px}.boon b{display:block; margin:6px 0 4px; color:var(--gold)}
+  .boon span{font-size:13px; color:var(--muted); line-height:1.4; display:block}
+  footer{max-width:1240px;margin:0 auto;padding:0 22px 22px;color:#8d7a5c;font-size:13px}
+  kbd{background:#17100b;border:1px solid #6b4e2c;border-bottom-width:2px;border-radius:4px;padding:0 5px}
+  @media (max-width:820px){:root{--tile:44px} aside{width:100%} h1{font-size:24px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bannerfall <span class="sub">Tactics</span></h1>
+  <div id="mapline"></div>
+</header>
+<main>
+  <section id="boardwrap" aria-label="Battle grid">
+    <div id="board"></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>Turn order</h2>
+      <div id="turnorder"></div>
+    </div>
+    <div class="card" id="unitcard"></div>
+    <div class="card">
+      <div id="hint"></div>
+      <div class="btnrow">
+        <button class="act armed" id="abilityBtn"></button>
+        <button class="act primary" id="waitBtn">Wait ⏎</button>
+        <button class="act" id="undoBtn">Undo move</button>
+      </div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="act" id="restartBtn">Restart map</button>
+        <button class="act" id="muteBtn">Sound: on</button>
+        <button class="act" id="helpBtn">How to play</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Battle log</h2>
+      <div id="log" aria-live="polite"></div>
+    </div>
+  </aside>
+</main>
+<footer>
+  Click a blue tile to move, a red tile to strike. <kbd>Tab</kbd> previews the next unit,
+  <kbd>Enter</kbd> waits, <kbd>A</kbd> arms the special ability, <kbd>U</kbd> undoes a move.
+  Forest shelters, hills empower, water and walls block the way.
+</footer>
+
+<div class="overlay" id="overlay">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script>
+"use strict";
+/* Bannerfall Tactics — a complete three-map turn-based tactics campaign
+   in one self-contained page. No assets, no network, seeded RNG. */
+
+// ---------- deterministic RNG ----------
+const params = new URLSearchParams(location.search);
+function hashSeed(s){let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+let rngState = hashSeed(params.get("seed") || "bannerfall");
+function rand(){rngState|=0;rngState=rngState+0x6D2B79F5|0;let t=Math.imul(rngState^rngState>>>15,1|rngState);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const chance = p => rand() < p;
+
+// ---------- static data ----------
+const TERRAIN = {
+  ".":{name:"Plain", glyph:"",        cost:1,        def:0, evade:0},
+  "F":{name:"Forest",glyph:"🌲",      cost:2,        def:1, evade:.20},
+  "H":{name:"Hill",  glyph:"⛰️",      cost:2,        def:0, evade:0, atk:1},
+  "W":{name:"River", glyph:"🌊",      cost:Infinity, def:0, evade:0},
+  "#":{name:"Wall",  glyph:"🧱",      cost:Infinity, def:0, evade:0, blocksShot:true},
+};
+const CLASSES = {
+  knight:{label:"Knight", icon:"♞", hp:36, atk:11, def:4, move:4, range:[1,1], speed:5,
+          ability:{name:"Shield Slam", cd:3, desc:"Strike and stun: the target loses its next turn."}},
+  archer:{label:"Archer", icon:"🏹", hp:25, atk:10, def:2, move:4, range:[2,3], speed:8,
+          ability:{name:"Piercing Shot", cd:3, desc:"Range 4 shot that ignores armour."}},
+  mage:  {label:"Mage",   icon:"✦",  hp:23, atk:12, def:1, move:3, range:[1,2], speed:6,
+          ability:{name:"Fireball", cd:4, desc:"Blast a tile and everything beside it."}},
+  cleric:{label:"Cleric", icon:"✚",  hp:27, atk:7,  def:2, move:4, range:[1,2], speed:7,
+          ability:{name:"Mend", cd:3, desc:"Heal an ally in range 3 for 14."}},
+  raider:{label:"Raider", icon:"🪓", hp:28, atk:10, def:2, move:5, range:[1,1], speed:7},
+  bowman:{label:"Bowman", icon:"🎯", hp:22, atk:9,  def:1, move:4, range:[2,3], speed:6},
+  hexer: {label:"Hexer",  icon:"☾",  hp:21, atk:11, def:1, move:3, range:[1,2], speed:5},
+  brute: {label:"Brute",  icon:"🦍", hp:46, atk:13, def:3, move:3, range:[1,1], speed:3},
+  warlord:{label:"Warlord",icon:"👑",hp:58, atk:14, def:4, move:4, range:[1,1], speed:6, boss:true},
+};
+const MAPS = [
+  { name:"I · Ember Ford", sub:"Hold the river crossing against the raiders.",
+    rows:[
+      "....FF.....",
+      ".F...WW..F.",
+      "....HWW....",
+      "..F..WW..H.",
+      ".....WW.F..",
+      ".H...WW....",
+      "....FWW..F.",
+      ".F....#....",
+    ],
+    party:[[1,2],[1,4],[0,3],[1,6]],
+    foes:[["raider",8,1],["raider",9,4],["bowman",10,2],["hexer",9,6],["raider",8,6]],
+  },
+  { name:"II · Thornwood Ambush", sub:"The trees hide bowmen. Flush them out.",
+    rows:[
+      ".FF....FF..",
+      ".F..HH...F.",
+      "...F....F..",
+      "FF...##....",
+      "....F##.FF.",
+      ".H......F..",
+      "...FF...H..",
+      ".F....FF...",
+    ],
+    party:[[0,3],[1,5],[0,4],[1,2]],
+    foes:[["bowman",9,1],["bowman",10,5],["raider",8,3],["raider",7,6],["hexer",10,3],["brute",9,6]],
+  },
+  { name:"III · The Ashen Keep", sub:"Break the Warlord's guard and end the war.",
+    rows:[
+      "....#..#...",
+      ".F..#..#.F.",
+      "....####...",
+      "..H......H.",
+      ".....FF....",
+      ".F.......F.",
+      "....H..H...",
+      "..F......F.",
+    ],
+    party:[[4,7],[6,7],[5,6],[3,6]],
+    foes:[["warlord",5,1],["brute",3,3],["brute",7,3],["hexer",2,1],["bowman",8,1],["raider",1,4],["raider",9,4]],
+  },
+];
+const HERO_NAMES = {knight:"Ser Branna", archer:"Wren", mage:"Odo", cleric:"Sister Pell"};
+const BOONS = [
+  {icon:"⚔️", name:"Sharpened Banners", desc:"+2 attack for the whole party.", apply:g=>g.bonus.atk+=2},
+  {icon:"🛡️", name:"Ironwood Shields",  desc:"+2 defence for the whole party.", apply:g=>g.bonus.def+=2},
+  {icon:"🥾", name:"Road-worn Boots",   desc:"+1 movement for the whole party.", apply:g=>g.bonus.move+=1},
+  {icon:"🍞", name:"Field Feast",       desc:"Heal everyone and +6 max HP.", apply:g=>{g.bonus.hp+=6; g.party.forEach(u=>u.hp=Math.min(u.maxHp+6,u.hp+18))}},
+  {icon:"💨", name:"Tailwind",          desc:"+2 speed — act earlier every round.", apply:g=>g.bonus.speed+=2},
+];
+
+// ---------- game state ----------
+const W = 11, H = 8;
+let G = null;
+let uid = 1;
+function makeUnit(cls, side, x, y){
+  const c = CLASSES[cls];
+  return { id:uid++, cls, side, x, y, name: side==="player" ? HERO_NAMES[cls] : c.label,
+           hp:c.hp, maxHp:c.hp, atk:c.atk, def:c.def, move:c.move,
+           range:c.range.slice(), speed:c.speed, boss:!!c.boss,
+           cd:0, stunned:false, done:false };
+}
+function newCampaign(){
+  G = { mapIdx:0, round:1, units:[], party:[], queue:[], qi:0,
+        bonus:{atk:0,def:0,move:0,hp:0,speed:0}, score:0, kills:0,
+        moved:false, acted:false, armed:false, busy:false, over:false,
+        undo:null, hover:null };
+  G.party = ["knight","archer","mage","cleric"].map(c=>makeUnit(c,"player",0,0));
+  startMap(0);
+}
+function startMap(idx){
+  const map = MAPS[idx];
+  G.mapIdx = idx; G.round = 1; G.over = false; G.busy = false;
+  G.party.forEach((u,i)=>{
+    const [x,y] = map.party[i];
+    u.x=x; u.y=y; u.done=false; u.stunned=false; u.cd=0;
+    u.maxHp = CLASSES[u.cls].hp + G.bonus.hp;
+    u.hp = Math.min(u.maxHp, Math.max(u.hp, Math.ceil(u.maxHp*0.6)));
+    if (idx===0) u.hp = u.maxHp;
+  });
+  const foes = map.foes.map(([c,x,y])=>makeUnit(c,"enemy",x,y));
+  G.units = [...G.party, ...foes];
+  log(`<span class="sys">${map.name}</span> — ${map.sub}`, "sys");
+  buildQueue();
+  renderAll();
+  maybeEnemyTurn();
+}
+function alive(u){ return u.hp > 0; }
+function unitAt(x,y){ return G.units.find(u=>alive(u)&&u.x===x&&u.y===y); }
+function terrainAt(x,y){ return TERRAIN[MAPS[G.mapIdx].rows[y][x]]; }
+function active(){ return G.queue[G.qi] || null; }
+function buildQueue(){
+  G.units.forEach(u=>{u.done=false; if(u.cd>0)u.cd--;});
+  G.queue = G.units.filter(alive)
+    .sort((a,b)=>(b.speed+(b.side==="player"?G.bonus.speed:0))-(a.speed+(a.side==="player"?G.bonus.speed:0)) || a.id-b.id);
+  G.qi = 0; G.moved=false; G.acted=false; G.armed=false; G.undo=null;
+}
+
+// ---------- movement / targeting ----------
+const key=(x,y)=>x+","+y;
+function reachable(u){
+  const budget = u.move + (u.side==="player"?G.bonus.move:0);
+  const dist = new Map([[key(u.x,u.y),0]]);
+  const prev = new Map();
+  const open = [[0,u.x,u.y]];
+  while(open.length){
+    open.sort((a,b)=>a[0]-b[0]);
+    const [d,x,y] = open.shift();
+    if (d !== dist.get(key(x,y))) continue;
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx, ny=y+dy;
+      if (nx<0||ny<0||nx>=W||ny>=H) continue;
+      const t = terrainAt(nx,ny);
+      if (!isFinite(t.cost)) continue;
+      const occ = unitAt(nx,ny);
+      if (occ && occ.side!==u.side) continue;           // cannot pass enemies
+      const nd = d + t.cost;
+      if (nd>budget) continue;
+      if (nd < (dist.get(key(nx,ny)) ?? Infinity)){
+        dist.set(key(nx,ny), nd); prev.set(key(nx,ny), key(x,y));
+        open.push([nd,nx,ny]);
+      }
+    }
+  }
+  // destinations must be empty (passing through allies is fine)
+  for (const k of [...dist.keys()]){
+    const [x,y]=k.split(",").map(Number);
+    if (!(x===u.x&&y===u.y) && unitAt(x,y)) dist.delete(k);
+  }
+  return {dist, prev};
+}
+function pathTo(reach, x, y){
+  const path=[]; let k=key(x,y);
+  while(k){ const [px,py]=k.split(",").map(Number); path.unshift([px,py]); k=reach.prev.get(k); }
+  return path;
+}
+const manhattan=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+function shotBlocked(a,b){
+  // Bresenham between tile centres; walls in between block the shot.
+  let x=a.x, y=a.y;
+  const dx=Math.abs(b.x-a.x), dy=-Math.abs(b.y-a.y);
+  const sx=a.x<b.x?1:-1, sy=a.y<b.y?1:-1;
+  let err=dx+dy, guard=0;
+  while(!(x===b.x&&y===b.y) && guard++<40){
+    const e2=2*err;
+    if(e2>=dy){err+=dy;x+=sx}
+    if(e2<=dx){err+=dx;y+=sy}
+    if(x===b.x&&y===b.y) break;
+    if(terrainAt(x,y).blocksShot) return true;
+  }
+  return false;
+}
+function targetsFor(u, ability=false){
+  const out=[];
+  let [lo,hi]=u.range;
+  if (ability && u.cls==="archer"){ lo=2; hi=4; }
+  if (ability && u.cls==="cleric"){ lo=0; hi=3; }
+  if (ability && u.cls==="mage"){ lo=1; hi=3; }
+  for (const v of G.units){
+    if (!alive(v)) continue;
+    const wantAlly = ability && u.cls==="cleric";
+    if (wantAlly ? v.side!==u.side : v.side===u.side) continue;
+    const d=manhattan(u,v);
+    if (d<lo||d>hi) continue;
+    if (d>1 && shotBlocked(u,v)) continue;
+    out.push(v);
+  }
+  return out;
+}
+
+// ---------- combat ----------
+function effAtk(u){ return u.atk + (u.side==="player"?G.bonus.atk:0) + (terrainAt(u.x,u.y).atk||0); }
+function effDef(u){ return u.def + (u.side==="player"?G.bonus.def:0) + terrainAt(u.x,u.y).def; }
+function floatText(x,y,text,color){
+  const el=document.createElement("div");
+  el.className="float"; el.textContent=text; el.style.color=color;
+  el.style.left=(x*64+8)+"px"; el.style.top=(y*64+2)+"px";
+  boardEl.appendChild(el); setTimeout(()=>el.remove(),1200);
+}
+let audioCtx=null, muted=false;
+function blip(freq,dur=0.09,type="triangle",gain=0.05){
+  if(muted) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type=type; o.frequency.value=freq;
+    g.gain.setValueAtTime(gain,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+dur);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+dur);
+  }catch(e){/* sound is optional */}
+}
+function strike(att, def, opts={}){
+  const hitP = 0.92 - terrainAt(def.x,def.y).evade + (terrainAt(att.x,att.y).atk?0.05:0);
+  if (!opts.sure && !chance(hitP)){
+    log(`${att.name} swings at ${def.name} — <b>miss!</b>`, att.side==="player"?"bad":"good");
+    floatText(def.x,def.y,"MISS","#cfd8dc"); blip(220,.08,"sine",.03);
+    return false;
+  }
+  const crit = chance(0.10);
+  let dmg = Math.max(1, effAtk(att) - (opts.pierce?0:effDef(def)) + Math.floor(rand()*3)-1);
+  if (crit) dmg = Math.round(dmg*1.5);
+  def.hp -= dmg;
+  log(`${att.name} hits ${def.name} for <b>${dmg}</b>${crit?" — critical!":""} (${Math.max(0,def.hp)}/${def.maxHp} HP)`,
+      def.side==="enemy"?"good":"bad");
+  floatText(def.x,def.y,(crit?"💥 ":"")+"-"+dmg, def.side==="enemy"?"#ffd54f":"#ff8a65");
+  blip(def.side==="enemy"?520:180,.1,"square",.035);
+  if (!alive(def)){
+    log(`☠ ${def.name} falls!`, def.side==="enemy"?"good":"bad");
+    floatText(def.x,def.y,"☠","#fff"); blip(90,.25,"sawtooth",.05);
+    if (def.side==="enemy"){ G.kills++; G.score += def.boss?300:100; }
+  }
+  return true;
+}
+function counter(def, att){
+  if (!alive(def) || !alive(att)) return;
+  const d=manhattan(def,att);
+  if (d<def.range[0]||d>def.range[1]||def.stunned) return;
+  if (d>1 && shotBlocked(def,att)) return;
+  const saved=def.atk; def.atk=Math.ceil(def.atk*0.6);
+  log(`${def.name} counterattacks!`);
+  strike(def, att);
+  def.atk=saved;
+}
+
+// ---------- turn flow ----------
+function endActivation(){
+  const u=active(); if(u) u.done=true;
+  G.armed=false; G.undo=null;
+  do { G.qi++; } while (G.qi<G.queue.length && !alive(G.queue[G.qi]));
+  G.moved=false; G.acted=false;
+  if (checkEnd()) return;
+  if (G.qi>=G.queue.length){
+    G.round++;
+    log(`<span class="sys">— Round ${G.round} —</span>`,"sys");
+    buildQueue();
+  }
+  renderAll();
+  maybeEnemyTurn();
+}
+function checkEnd(){
+  if (G.over) return true;
+  const foes=G.units.filter(u=>u.side==="enemy"&&alive(u));
+  const heroes=G.party.filter(alive);
+  if (!heroes.length){
+    G.over=true; renderAll();
+    showSheet(`<h2>The banner falls…</h2>
+      <p>Your party is scattered on ${MAPS[G.mapIdx].name}. The ford, the wood
+      and the keep will have to wait for braver souls — or a better plan.</p>
+      <p>Score <b>${G.score}</b> · Foes felled <b>${G.kills}</b></p>
+      <div class="boons"><button class="boon" id="againBtn"><span class="ic">↻</span>
+      <b>Try the campaign again</b><span>Same seed, sharper tactics.</span></button></div>`);
+    document.getElementById("againBtn").onclick=()=>{hideSheet();newCampaign();};
+    return true;
+  }
+  if (!foes.length){
+    G.over=true; G.score += 150 + Math.max(0, 60 - G.round*5);
+    renderAll();
+    if (G.mapIdx >= MAPS.length-1){
+      showSheet(`<h2>🏆 The Ashen Keep is yours!</h2>
+        <p>The Warlord's banner burns in the courtyard. Branna, Wren, Odo and
+        Sister Pell walk home under a quiet sky.</p>
+        <p>Final score <b>${G.score}</b> · Foes felled <b>${G.kills}</b> ·
+        Campaign cleared in style.</p>
+        <div class="boons"><button class="boon" id="againBtn"><span class="ic">↻</span>
+        <b>Play again</b><span>Add ?seed=anything for a new war.</span></button></div>`);
+      document.getElementById("againBtn").onclick=()=>{hideSheet();newCampaign();};
+    } else {
+      const picks=[...BOONS].sort(()=>rand()-.5).slice(0,3);
+      showSheet(`<h2>${MAPS[G.mapIdx].name} — won!</h2>
+        <p>The field is yours in ${G.round} round${G.round>1?"s":""}.
+        Choose one boon before the march continues:</p>
+        <div class="boons">${picks.map((b,i)=>`
+          <button class="boon" data-i="${i}"><span class="ic">${b.icon}</span>
+          <b>${b.name}</b><span>${b.desc}</span></button>`).join("")}</div>`);
+      document.querySelectorAll(".boon").forEach(btn=>{
+        btn.onclick=()=>{
+          picks[+btn.dataset.i].apply(G);
+          log(`Boon chosen: <b>${picks[+btn.dataset.i].name}</b>`,"sys");
+          hideSheet(); startMap(G.mapIdx+1);
+        };
+      });
+    }
+    return true;
+  }
+  return false;
+}
+function maybeEnemyTurn(){
+  const u=active();
+  if (!u || G.over) return;
+  if (u.stunned){
+    log(`💫 ${u.name} is stunned and loses the turn.`);
+    G.busy=true; renderAll();
+    setTimeout(()=>{u.stunned=false;G.busy=false;endActivation();},650);
+    return;
+  }
+  if (u.side==="enemy"){
+    G.busy=true; renderAll();
+    setTimeout(()=>enemyAct(u), 620);
+  }
+}
+function enemyAct(u){
+  if (G.over || !alive(u)){ G.busy=false; endActivation(); return; }
+  const heroes=G.party.filter(alive);
+  if (!heroes.length){ G.busy=false; checkEnd(); return; }
+  // Prefer finishing the wounded, then the cleric, then whoever is near.
+  const scoreOf=v=> (v.hp<=effAtk(u)?-100:0) + (v.cls==="cleric"?-18:0)
+                   + manhattan(u,v)*4 + v.hp*0.25;
+  let target=heroes.slice().sort((a,b)=>scoreOf(a)-scoreOf(b))[0];
+  const inRange=v=>{const d=manhattan(u,v);
+    return d>=u.range[0]&&d<=u.range[1]&&!(d>1&&shotBlocked(u,v));};
+  if (!inRange(target)){
+    const reach=reachable(u);
+    let best=null;
+    for (const k of reach.dist.keys()){
+      const [x,y]=k.split(",").map(Number);
+      const ghost={...u,x,y};
+      for (const v of heroes){
+        const d=manhattan(ghost,v);
+        const canHit=d>=u.range[0]&&d<=u.range[1]&&!(d>1&&shotBlocked(ghost,v));
+        const s=(canHit?-1000:0)+scoreOf(v)+d*6+reach.dist.get(k)
+               -(terrainAt(x,y).evade*30)-(terrainAt(x,y).def*8);
+        if(!best||s<best.s) best={s,x,y,v};
+      }
+    }
+    if (best && (best.x!==u.x||best.y!==u.y)){
+      u.x=best.x; u.y=best.y; target=best.v; blip(300,.06,"sine",.02);
+      renderAll();
+    }
+  }
+  setTimeout(()=>{
+    if (alive(u) && inRange(target)){
+      strike(u,target);
+      counter(target,u);
+    } else if (alive(u)) {
+      log(`${u.name} advances, watching for an opening.`);
+    }
+    G.busy=false; renderAll();
+    setTimeout(endActivation, 420);
+  }, 430);
+}
+
+// ---------- player actions ----------
+function playerMove(x,y){
+  const u=active();
+  G.undo={x:u.x,y:u.y};
+  u.x=x; u.y=y; G.moved=true; blip(340,.06,"sine",.025);
+  log(`${u.name} moves to ${terrainAt(x,y).name.toLowerCase()}.`);
+  renderAll();
+}
+function playerAttack(v){
+  const u=active();
+  const ability=G.armed;
+  if (ability){
+    const ab=CLASSES[u.cls].ability;
+    u.cd=ab.cd; G.armed=false;
+    log(`<span class="sys">${u.name} uses ${ab.name}!</span>`,"sys");
+    if (u.cls==="cleric"){
+      const heal=Math.min(14, v.maxHp-v.hp);
+      v.hp+=heal; floatText(v.x,v.y,"+"+heal,"#9fe6a8"); blip(760,.15,"sine",.05);
+      log(`${v.name} is mended for <b>${heal}</b> HP.`,"good");
+    } else if (u.cls==="mage"){
+      blip(140,.3,"sawtooth",.06);
+      const victims=G.units.filter(w=>alive(w)&&w.side==="enemy"&&manhattan(w,v)<=1);
+      victims.forEach(w=>strike(u,w,{sure:w===v}));
+      floatText(v.x,v.y,"🔥","#ffb03a");
+    } else if (u.cls==="archer"){
+      strike(u,v,{pierce:true});
+      if (alive(v)) counter(v,u);
+    } else if (u.cls==="knight"){
+      if (strike(u,v) && alive(v)){ v.stunned=true; log(`💫 ${v.name} is stunned!`,"good"); }
+      else if (alive(v)) counter(v,u);
+    }
+  } else {
+    strike(u,v);
+    counter(v,u);
+  }
+  G.acted=true; G.undo=null;
+  renderAll();
+  if (!checkEnd()) setTimeout(endActivation, 480);
+}
+
+// ---------- rendering ----------
+const boardEl=document.getElementById("board");
+const logEl=document.getElementById("log");
+function log(html, cls=""){
+  const div=document.createElement("div");
+  if(cls) div.className=cls;
+  div.innerHTML=html;
+  logEl.appendChild(div);
+  logEl.scrollTop=logEl.scrollHeight;
+}
+function currentHighlights(){
+  const u=active();
+  const moves=new Set(), attacks=new Set(), heals=new Set();
+  if (!u || u.side!=="player" || G.busy || G.over) return {moves,attacks,heals};
+  if (!G.acted){
+    for (const v of targetsFor(u,G.armed))
+      (G.armed&&u.cls==="cleric"?heals:attacks).add(key(v.x,v.y));
+  }
+  if (!G.moved && !G.armed){
+    const reach=reachable(u);
+    for (const k of reach.dist.keys())
+      if (k!==key(u.x,u.y)) moves.add(k);
+    return {moves,attacks,heals,reach};
+  }
+  return {moves,attacks,heals};
+}
+function renderAll(){
+  const map=MAPS[G.mapIdx];
+  document.getElementById("mapline").innerHTML=
+    `<b>${map.name}</b> · Round ${G.round} · Score ${G.score} · Foes left ${
+      G.units.filter(u=>u.side==="enemy"&&alive(u)).length}`;
+  const hl=currentHighlights();
+  boardEl.style.gridTemplateColumns=`repeat(${W}, var(--tile))`;
+  boardEl.innerHTML="";
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++){
+    const t=document.createElement("button");
+    const terr=map.rows[y][x];
+    t.className="tile "+({".":"plain","F":"forest","H":"hill","W":"water","#":"wall"}[terr])
+      +(((x+y)%2)?" alt":"");
+    const k=key(x,y);
+    if (hl.moves.has(k)) t.classList.add("move");
+    if (hl.attacks.has(k)) t.classList.add("attack");
+    if (hl.heals.has(k)) t.classList.add("heal");
+    if (G.hover && hl.reach && hl.moves.has(G.hover)){
+      const [hx,hy]=G.hover.split(",").map(Number);
+      if (pathTo(hl.reach,hx,hy).some(([px,py])=>px===x&&py===y)) t.classList.add("path");
+    }
+    t.title=`${TERRAIN[terr].name} (${x+1},${y+1})`;
+    t.innerHTML=`<span class="glyph">${TERRAIN[terr].glyph}</span>`;
+    t.onclick=()=>onTile(x,y);
+    t.onmouseenter=()=>{ if(G.hover!==k){G.hover=k; renderAll();} };
+    boardEl.appendChild(t);
+  }
+  for (const u of G.units){
+    if (!alive(u)) continue;
+    const el=document.createElement("div");
+    el.className=`unit ${u.side}${u.boss?" boss":""}${u===active()?" active":""}${u.done?" done":""}${u.hp<=u.maxHp*0.3?" low":""}`;
+    el.style.left=(u.x*64)+"px"; el.style.top=(u.y*64)+"px";
+    el.title=`${u.name} — ${CLASSES[u.cls].label}, ${u.hp}/${u.maxHp} HP`;
+    el.innerHTML=`${CLASSES[u.cls].icon}
+      ${u.stunned?'<span class="tag">💫</span>':u.cd>0&&u.side==="player"?`<span class="tag">${u.cd}</span>`:""}
+      <span class="hpbar"><span class="hpfill" style="display:block;width:${Math.max(0,u.hp/u.maxHp*100)}%"></span></span>`;
+    boardEl.appendChild(el);
+  }
+  // turn order chips
+  document.getElementById("turnorder").innerHTML=G.queue.map((u,i)=>`
+    <span class="chip ${u.side} ${i===G.qi?"now":i<G.qi||u.done?"done":""}"
+      style="${alive(u)?"":"opacity:.25;text-decoration:line-through"}">
+      <span class="dot">${CLASSES[u.cls].icon}</span>${u.name.split(" ").pop()}
+      ${alive(u)?u.hp+"♥":"☠"}</span>`).join("");
+  // active unit card
+  const u=active();
+  const card=document.getElementById("unitcard");
+  if (u){
+    const c=CLASSES[u.cls];
+    card.innerHTML=`<div class="name">${c.icon} ${u.name}</div>
+      <div class="cls">${c.label} · ${u.side==="player"?"your move":"enemy turn"}${
+        u.stunned?" · 💫 stunned":""} · standing on ${terrainAt(u.x,u.y).name}</div>
+      <div class="stats">
+        <div><b>${Math.max(0,u.hp)}/${u.maxHp}</b><span>HP</span></div>
+        <div><b>${effAtk(u)}</b><span>Attack</span></div>
+        <div><b>${effDef(u)}</b><span>Defence</span></div>
+        <div><b>${u.move+(u.side==="player"?G.bonus.move:0)}</b><span>Move</span></div>
+        <div><b>${u.range[0]}–${u.range[1]}</b><span>Range</span></div>
+        <div><b>${u.speed+(u.side==="player"?G.bonus.speed:0)}</b><span>Speed</span></div>
+        <div><b>${G.round}</b><span>Round</span></div>
+        <div><b>${G.score}</b><span>Score</span></div>
+      </div>`;
+  }
+  // hint + buttons
+  const hint=document.getElementById("hint");
+  const abilityBtn=document.getElementById("abilityBtn");
+  const mine=u&&u.side==="player"&&!G.busy&&!G.over;
+  if (G.over) hint.textContent="The battle is decided.";
+  else if (!u) hint.textContent="";
+  else if (u.side==="enemy") hint.textContent=`${u.name} is acting… watch the red banner.`;
+  else if (G.armed) hint.textContent=`${CLASSES[u.cls].ability.name} armed — pick a ${
+      u.cls==="cleric"?"green ally":"red target"}, or press A to cancel.`;
+  else if (!G.moved && !G.acted) hint.textContent=
+    `${u.name}: move on blue, strike on red${u.cd===0?", or unleash "+CLASSES[u.cls].ability.name:""}, then Wait.`;
+  else if (G.moved && !G.acted) hint.textContent=
+    `${u.name} has moved — strike a red target, use the ability, or Wait.`;
+  else hint.textContent=`${u.name} is done for now.`;
+  if (u && u.side==="player"){
+    const ab=CLASSES[u.cls].ability;
+    abilityBtn.textContent=u.cd>0?`${ab.name} (${u.cd})`:`✦ ${ab.name}`;
+    abilityBtn.title=ab.desc;
+    abilityBtn.disabled=!mine||G.acted||u.cd>0;
+    abilityBtn.classList.toggle("armed",G.armed);
+  } else {
+    abilityBtn.textContent="✦ Ability"; abilityBtn.disabled=true;
+  }
+  document.getElementById("waitBtn").disabled=!mine;
+  document.getElementById("undoBtn").disabled=!mine||!G.undo||G.acted;
+}
+function onTile(x,y){
+  const u=active();
+  if (!u||u.side!=="player"||G.busy||G.over) return;
+  const hl=currentHighlights();
+  const k=key(x,y);
+  if (hl.attacks.has(k)||hl.heals.has(k)){ playerAttack(unitAt(x,y)); return; }
+  if (hl.moves.has(k)){ playerMove(x,y); return; }
+  const v=unitAt(x,y);
+  if (v) log(`${v.name} — ${CLASSES[v.cls].label}, ${v.hp}/${v.maxHp} HP, atk ${effAtk(v)}, def ${effDef(v)}, range ${v.range[0]}–${v.range[1]}.`);
+}
+function showSheet(html){
+  document.getElementById("sheet").innerHTML=html;
+  document.getElementById("overlay").hidden=false;
+}
+function hideSheet(){ document.getElementById("overlay").hidden=true; }
+function showHelp(){
+  showSheet(`<h2>Bannerfall Tactics</h2>
+    <p>Four heroes, three battlefields, one war. Every unit acts once per
+    round in <b>speed order</b> — the chips above the log show who is next.</p>
+    <div class="rules">
+      🔵 <b>Move</b> onto blue tiles (forest &amp; hills cost 2; rivers and walls block).<br>
+      🔴 <b>Strike</b> red targets in range; survivors in range counterattack.<br>
+      ✦ Each hero has a special ability on a cooldown — stun, pierce, fireball, mend.<br>
+      🌲 Forest: +1 defence, 20% evasion. ⛰️ Hill: +1 attack and accuracy.<br>
+      🏹 Archers cannot shoot point-blank (range 2–3); walls block shots.<br>
+      🏆 Clear a map, pick a boon, march on. Fell the Warlord to win.
+    </div>
+    <div class="boons"><button class="boon" id="startBtn"><span class="ic">⚔️</span>
+    <b>To battle!</b><span>Map I · Ember Ford awaits.</span></button></div>`);
+  document.getElementById("startBtn").onclick=hideSheet;
+}
+
+// ---------- controls ----------
+document.getElementById("waitBtn").onclick=()=>{ const u=active();
+  if(u&&u.side==="player"&&!G.busy){ log(`${u.name} waits.`); endActivation(); } };
+document.getElementById("undoBtn").onclick=()=>{ const u=active();
+  if(u&&G.undo&&!G.acted){ u.x=G.undo.x; u.y=G.undo.y; G.undo=null; G.moved=false; renderAll(); } };
+document.getElementById("abilityBtn").onclick=()=>{ const u=active();
+  if(u&&u.side==="player"&&u.cd===0&&!G.acted){ G.armed=!G.armed; blip(880,.07); renderAll(); } };
+document.getElementById("restartBtn").onclick=()=>{ hideSheet(); startMap(G.mapIdx); };
+document.getElementById("muteBtn").onclick=e=>{ muted=!muted;
+  e.target.textContent="Sound: "+(muted?"off":"on"); };
+document.getElementById("helpBtn").onclick=showHelp;
+document.addEventListener("keydown",e=>{
+  if (e.key==="Enter") document.getElementById("waitBtn").click();
+  else if (e.key==="a"||e.key==="A") document.getElementById("abilityBtn").click();
+  else if (e.key==="u"||e.key==="U") document.getElementById("undoBtn").click();
+  else if (e.key==="Tab"){ e.preventDefault();
+    const next=G.queue.slice(G.qi+1).find(alive);
+    if(next) log(`Next to act: <b>${next.name}</b> (${next.side}).`); }
+});
+
+// ---------- screenshot staging (?shot=1..4) ----------
+function stageShot(n){
+  hideSheet();
+  if (n===1){ /* opening grid, knight selected with movement range */ }
+  if (n===2){ // archer mid-battle with targets in range
+    const archer=G.party[1]; archer.x=7; archer.y=2;
+    G.party[0].x=7; G.party[0].y=4; G.party[0].hp=27;
+    G.units.find(u=>u.cls==="raider").hp=14;
+    G.queue=[archer,...G.queue.filter(u=>u!==archer)]; G.qi=0;
+    log("Wren draws a bead across the ford…","sys");
+  }
+  if (n===3){ // round 2, turn order in full swing
+    G.round=2;
+    G.party[0].x=4; G.party[0].y=3; G.party[0].hp=24;
+    G.party[1].x=4; G.party[1].y=1; G.party[2].x=3; G.party[2].y=5;
+    G.party[3].x=2; G.party[3].y=4; G.party[3].hp=19;
+    const foes=G.units.filter(u=>u.side==="enemy");
+    foes[0].x=7; foes[0].y=3; foes[0].hp=9;
+    foes[1].x=8; foes[1].y=5; foes[1].hp=17;
+    foes[4].hp=0; G.kills=1; G.score=100;
+    buildQueue(); G.round=2;
+    const mage=G.party[2];
+    G.queue=[mage,...G.queue.filter(u=>u!==mage)]; G.qi=0; mage.cd=0;
+    log("Odo gathers fire between his palms…","sys");
+  }
+  if (n===4){ // final map, warlord nearly broken
+    G.bonus={atk:2,def:2,move:1,hp:6,speed:0};
+    G.party.forEach(u=>{u.maxHp=CLASSES[u.cls].hp+6;u.hp=u.maxHp-5;});
+    startMap(2);
+    G.round=5; G.score=950; G.kills=10;
+    G.party[0].x=5; G.party[0].y=3; G.party[1].x=3; G.party[1].y=4;
+    G.party[2].x=6; G.party[2].y=5; G.party[3].x=4; G.party[3].y=5;
+    const foes=G.units.filter(u=>u.side==="enemy");
+    foes.forEach((f,i)=>{ if(i>2) f.hp=0; });
+    foes[0].hp=13; foes[1].x=4; foes[1].y=3; foes[1].hp=11;
+    foes[2].x=7; foes[2].y=2; foes[2].hp=20;
+    buildQueue(); G.round=5;
+    const knight=G.party[0];
+    G.queue=[knight,...G.queue.filter(u=>u!==knight)]; G.qi=0;
+    log("The Warlord staggers — one more push!","sys");
+  }
+  G.busy=false; renderAll();
+}
+
+// ---------- boot ----------
+newCampaign();
+const shot=parseInt(params.get("shot")||"0",10);
+if (shot>=1&&shot<=4) stageShot(shot);
+else showHelp();
+</script>
+</body>
+</html>
