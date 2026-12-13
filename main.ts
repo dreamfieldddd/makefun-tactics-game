@@ -28,6 +28,13 @@ if (existsSync(shotsIn) && readdirSync(shotsIn).length > 0) {
   }
 }
 
+const shotCount = readdirSync(shotsOut).filter((n) => !n.startsWith(".")).length;
+console.log(`screenshots staged: ${shotCount}`);
+if (shotCount === 0) {
+  console.error("main.ts: no screenshots staged; dossier would be rejected");
+  process.exitCode = 1;
+}
+
 const caps: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
@@ -37,8 +44,9 @@ const caps: DossierCaps = {
 };
 
 try {
-  writeFileSync(join(out, "dossier.json"), buildDossier(out, caps));
-  console.log("dossier.json written to " + out);
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, "dossier.json"), dossier);
+  console.log(`dossier.json written to ${out} (${Buffer.byteLength(dossier)} bytes)`);
 } catch (err) {
   console.error("main.ts: no dossier.json written: " + (err instanceof Error ? err.message : String(err)));
   process.exitCode = 1;
